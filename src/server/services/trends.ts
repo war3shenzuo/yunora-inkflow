@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import dns from 'node:dns/promises';
 import * as cheerio from 'cheerio';
-import type { AppSettings, SocialFollow, TrendItem } from '../../shared/types.js';
+import type { AppSettings, SocialFollow, TrendItem, WechatRadarArticle, WechatRadarFeed } from '../../shared/types.js';
 
 const platformIds: Record<string, string> = {
   微博: 'weibo', 抖音: 'douyin', 小红书: 'little-red-book', 今日头条: 'toutiao', 百度: 'baidu', 哔哩哔哩: 'bilibili', 知乎: 'zhihu', 快手: 'kuaishou',
@@ -116,6 +116,61 @@ async function fetchTechFeed(platform: string, feedUrl: string, fetchImpl: typeo
   });
   if (!items.length) throw new Error('RSS 中没有找到文章');
   return items;
+}
+
+function manualWechatTrend(article: WechatRadarArticle): TrendItem {
+  const freshness = freshnessLabel(article.publishedAt);
+  return {
+    id: `wechat-manual-${article.id}`,
+    rank: 0,
+    title: article.title,
+    platform: '公众号热文',
+    heat: freshness.label,
+    velocity: freshness.velocity,
+    url: article.url,
+    angles: angleSuggestions(article.title),
+    source: 'live',
+    author: article.accountName,
+    handle: '人工收录',
+    excerpt: article.excerpt,
+    publishedAt: article.publishedAt,
+  };
+}
+
+async function fetchWechatFeed(feed: WechatRadarFeed, fetchImpl: typeof fetch): Promise<TrendItem[]> {
+  const follow: SocialFollow = {
+    id: feed.id,
+    name: feed.name,
+    type: 'rss',
+    handle: 'RSS',
+    url: feed.url,
+    enabled: feed.enabled,
+    official: feed.official,
+  };
+  return fetchTechFeed('公众号热文', feed.url, fetchImpl, follow);
+}
+
+export async function fetchWechatRadarTrends(articles: WechatRadarArticle[], feeds: WechatRadarFeed[], fetchImpl: typeof fetch = fetch): Promise<TrendItem[]> {
+  const enabledFeeds = feeds.filter(feed => feed.enabled).slice(0, 20);
+  const settled = await Promise.allSettled(enabledFeeds.map(feed => fetchWechatFeed(feed, fetchImpl)));
+  return [
+    ...articles.map(manualWechatTrend),
+    ...settled.flatMap(result => result.status === 'fulfilled' ? result.value : []),
+  ]
+    .filter((item, index, all) => all.findIndex(other => other.url === item.url) === index)
+    .sort((left, right) => (right.publishedAt || '').localeCompare(left.publishedAt || ''))
+    .slice(0, 40)
+    .map((item, index) => ({ ...item, rank: index + 1 }));
+}
+
+export async function checkWechatRadarFeed(feed: WechatRadarFeed, fetchImpl: typeof fetch = fetch): Promise<{ status: 'connected' | 'error'; message: string; itemCount: number }> {
+  try {
+    const items = await fetchWechatFeed(feed, fetchImpl);
+    if (!items.length) return { status: 'error', message: '连接成功，但订阅中暂时没有文章', itemCount: 0 };
+    return { status: 'connected', message: `连接正常，已读取 ${items.length} 篇文章`, itemCount: items.length };
+  } catch (error) {
+    return { status: 'error', message: error instanceof Error ? error.message : 'RSS 连接失败', itemCount: 0 };
+  }
 }
 
 async function fetchBluesky(follow: SocialFollow, fetchImpl: typeof fetch): Promise<TrendItem[]> {

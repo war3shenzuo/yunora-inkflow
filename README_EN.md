@@ -15,7 +15,10 @@ The built-in local demo engine works without an API key, so you can evaluate the
 
 - Editorial dashboard with article, publishing, source, and word-count metrics.
 - Creation studio for topics, audiences, tone, channels, length, expert tracks, templates, and reference materials.
+- Visual-set creation that plans 1–9 images before generation, with editable prompts, composition, and text overlays. Generate the full set, rerun one image, retain versions, and download a ZIP archive.
+- A reusable visual library for photography, illustration, and brand directions. Upload reference images, let AI structure a visual prompt, and reuse references in image sets or article covers.
 - Trend radar for Weibo, Douyin, Xiaohongshu, Toutiao, Baidu, Bilibili, and Zhihu signals, plus technology RSS feeds, Bluesky, Mastodon, X accounts, and official AI company blogs. Offline fallback data keeps the interface usable when a source is unavailable.
+- WeChat article radar for manually curated Official Account articles and user-configured public RSS feeds. It does not access the WeChat client, cookies, login sessions, or article pages.
 - Configurable technology follows with built-in OpenAI, Google DeepMind, and Hugging Face feeds. Add, pause, or test Bluesky, Mastodon, RSS/Atom, and X sources. Sending a source to the studio preserves its author, original text, and URL.
 - Content center with article search, status filters, duplication, deletion, and publishing history.
 - Markdown editor with live preview, autosave, AI humanization, rewriting, summaries, title suggestions, and MD/HTML/TXT export.
@@ -81,6 +84,16 @@ A global Codex CLI installation is normally unnecessary. To override the bundled
 
 YUNORA InkFlow calls `${API_BASE}/chat/completions`. A custom provider must accept and return the OpenAI Chat Completions format.
 
+## Generate an Image Set
+
+1. Under **Settings → Model connection**, choose an image model independently from the text model. **Demo images** exercise the complete workflow offline; **Codex ImageGen** uses your authenticated Codex session for production images.
+2. Open **Creation Studio**, switch to **Generate image set**, and enter a topic, content prompt, and optional visual direction.
+3. Choose a photography, illustration, or brand preset; then set 1–9 images, canvas dimensions, and text layout. Xiaohongshu 3:4 and square 1:1 presets are included, with custom dimensions from 512 to 2048 pixels.
+4. Generate the image plan first. Review and edit each image's purpose, prompt, composition, and overlay text before starting image generation.
+5. When generation finishes, rerun an individual image, re-render its text, download a JPG, or download the complete set as a ZIP archive.
+
+Use **Source Library → Visual library** to save reusable visual prompts and PNG, JPG, or WebP examples up to 2 MB. An image set or article cover can reference up to three visual examples. Planning uses the configured text model; the image model is called only after you approve the plan and start generation.
+
 ## Technology and Social Sources
 
 Open **Settings → Technology social follows** to add a source:
@@ -93,6 +106,19 @@ Open **Settings → Technology social follows** to add a source:
 The Trend Radar also has a free **Browse X** mode. It displays official embedded X timelines for all enabled X accounts without a bearer token and without reading your X login information. Embedded timelines are for browsing only: the widget does not expose structured posts, so their content cannot enter trend ranking or the AI writing context automatically.
 
 The **Social follows** feed merges enabled sources by publication time. **Create with source** sends the author, original content, and source URL to the studio, making fact-checking and attribution easier.
+
+## WeChat Article Radar
+
+Configure sources under **Settings → WeChat articles → Curate and sources**. **Trend Radar → WeChat articles** is reserved for browsing, refresh, and creation:
+
+- **Manual curation:** enter the title, Official Account name, `https://mp.weixin.qq.com/` source URL, publication time, and an optional editor-written summary. The application stores these fields without requesting or parsing the article page.
+- **RSS sources:** add a standard RSS/Atom URL intentionally published by its owner or otherwise authorized for your use. Sources can be tested, paused, or removed.
+- **Built-in free feeds:** 36Kr Articles, Meituan Tech, InfoQ China, Ruan Yifeng's Weblog, and Solidot. They start paused and can be enabled individually.
+- Curated and RSS items are merged by publication time and can be sent to the creation studio with their source context intact.
+
+This feature requires no API key. It does not provide a platform-wide WeChat ranking or precise read/like metrics; those require a separate compliant commercial data provider.
+
+![WeChat article radar](tests/screenshots/wechat-radar.png)
 
 ## Multi-platform Publishing
 
@@ -178,7 +204,7 @@ The end-to-end suite uses Python Playwright and a local Chromium/Edge browser:
 python path/to/with_server.py --server "npm start" --port 8787 -- python tests/e2e.py
 ```
 
-The regression suite covers health checks, article CRUD, offline generation and editing, templates, source materials, secret masking, Bluesky/RSS/X aggregation, configurable social follows, source-to-studio transfer, batch jobs, the WeChat publishing chain and automatic covers, multi-account publishing jobs, account setup, distribution selection, and mobile navigation. Connector simulations launch a real Edge/Chromium instance to verify Toutiao title/body entry, Xiaohongshu card upload, submit-button interaction, and failure screenshots.
+The regression suite covers health checks, article CRUD, offline generation and editing, image-set planning/generation/layout/download, reusable visual references, templates, source materials, secret masking, Bluesky/RSS/X aggregation, configurable social follows, WeChat article sources, source-to-studio transfer, batch jobs, the WeChat publishing chain and automatic covers, multi-account publishing jobs, account setup, distribution selection, and mobile navigation. Connector simulations launch a real Edge/Chromium instance to verify Toutiao title/body entry, Xiaohongshu card upload, submit-button interaction, and failure screenshots.
 
 ## Project Structure
 

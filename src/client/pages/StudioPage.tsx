@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { BookOpen, Check, ChevronRight, FileSearch, LoaderCircle, PenLine, Sparkles, WandSparkles } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, FileSearch, Images, LoaderCircle, PenLine, Sparkles, WandSparkles } from 'lucide-react';
 import type { Article, ExpertTrack, GenerateRequest, Source, Template } from '../../shared/types';
 import { api } from '../api';
 import MarkdownPreview from '../components/MarkdownPreview';
 import { Badge, Button, Loading, PageIntro } from '../components/ui';
 import { useToast } from '../toast';
+import VisualStudio from './VisualStudio';
 
 const channels = [
   { value: 'wechat', label: '微信公众号' }, { value: 'xiaohongshu', label: '小红书' }, { value: 'toutiao', label: '今日头条' },
@@ -36,10 +37,15 @@ export default function StudioPage() {
     finally { timers.forEach(window.clearTimeout); }
   };
   const progress = stage === 'idle' ? 0 : stage === 'research' ? 24 : stage === 'writing' ? 58 : stage === 'editing' ? 82 : 100;
-  if (!templates.length || !tracks.length) return <Loading label="正在布置创作台" />;
+  const visualMode = searchParams.get('mode') === 'visual' || Boolean(searchParams.get('visual'));
+  if (!visualMode && (!templates.length || !tracks.length)) return <Loading label="正在布置创作台" />;
   return <div className="page studio-page">
-    <PageIntro eyebrow="CREATE / WORKFLOW" title="从一个好问题开始" description="让资料、赛道经验与平台语气进入同一条生成链路。" />
-    <div className="studio-workspace">
+    <PageIntro eyebrow="CREATE / WORKFLOW" title={visualMode ? '把一个想法变成一组画面' : '从一个好问题开始'} description={visualMode ? '先规划整组视觉，再逐张生成、排字与保存。' : '让资料、赛道经验与平台语气进入同一条生成链路。'} />
+    <div className="studio-kind-switch" role="group" aria-label="创作类型">
+      <button type="button" className={!visualMode ? 'active' : ''} aria-pressed={!visualMode} onClick={() => navigate('/studio')}><PenLine size={16} aria-hidden="true" /><span>生成文章</span></button>
+      <button type="button" className={visualMode ? 'active' : ''} aria-pressed={visualMode} onClick={() => navigate('/studio?mode=visual')}><Images size={16} aria-hidden="true" /><span>生成图片组</span></button>
+    </div>
+    {visualMode ? <VisualStudio projectId={searchParams.get('visual') || undefined} /> : <div className="studio-workspace">
       <form className="studio-controls paper-panel" onSubmit={generate}>
         <div className="control-section"><span className="step-no">01</span><div className="control-title"><h3>定义这篇文章</h3><p>主题越具体，判断越清晰。</p></div></div>
         <label className="field"><span>核心主题</span><input required minLength={2} value={form.topic} onChange={(event: ChangeEvent<HTMLInputElement>) => setField('topic', event.target.value)} placeholder="例如：AI 搜索正在改变内容分发" /></label>
@@ -61,6 +67,6 @@ export default function StudioPage() {
         <div className="workflow-ribbon"><div className={progress >= 1 ? 'active' : ''}><FileSearch size={16} /><span>研究员</span></div><ChevronRight size={14} /><div className={progress >= 40 ? 'active' : ''}><PenLine size={16} /><span>主笔</span></div><ChevronRight size={14} /><div className={progress >= 75 ? 'active' : ''}><Sparkles size={16} /><span>编辑</span></div><div className="progress-track"><i style={{ width: `${progress}%` }} /></div></div>
         {result ? <div className="generated-paper"><header><div><Badge tone="green">初稿已保存</Badge><span>{result.wordCount.toLocaleString()} 字</span></div><h2>{result.title}</h2><p>{result.summary}</p></header><MarkdownPreview content={result.content} accent={currentTemplate?.accent} /><footer><Button variant="secondary" onClick={() => setResult(null)}>再写一版</Button><Button onClick={() => navigate(`/articles/${result.id}`)}>进入编辑器 <ChevronRight size={15} /></Button></footer></div> : <div className="blank-canvas"><div className="canvas-glyph"><span>墨</span><i /></div><h2>{stage === 'idle' ? '空白不是起点，问题才是。' : stage === 'research' ? '正在梳理主题与资料' : stage === 'writing' ? '主笔正在搭建文章结构' : '编辑正在检查节奏与表达'}</h2><p>{stage === 'idle' ? '在左侧定义主题。生成时，这里会展示完整初稿与排版预览。' : '请稍候，整条工作流会在同一份上下文中完成。'}</p>{stage !== 'idle' && <div className="thinking-lines"><span /><span /><span /><span /></div>}</div>}
       </section>
-    </div>
+    </div>}
   </div>;
 }

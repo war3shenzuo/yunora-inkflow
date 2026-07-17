@@ -5,6 +5,15 @@ export type PublishOutcome = 'draft' | 'submitted' | 'published' | 'failed' | 'l
 export type CoverStyle = 'editorial' | 'technology' | 'warm' | 'minimal';
 export type CoverAspect = 'landscape' | 'wechat' | 'portrait' | 'square';
 export type SocialSourceType = 'bluesky' | 'mastodon' | 'rss' | 'x';
+export type VisualPreset = 'photography' | 'illustration' | 'brand';
+export type VisualTextMode = 'none' | 'cover-only' | 'ai-copy' | 'custom';
+export type VisualTextPosition = 'top-left' | 'top-center' | 'center' | 'bottom-left' | 'bottom-center';
+export type VisualTextBackdrop = 'none' | 'shadow' | 'panel';
+export type VisualTypography = 'modern' | 'editorial' | 'bold';
+export type VisualProjectStatus = 'draft' | 'planned' | 'generating' | 'ready' | 'partial' | 'failed';
+export type VisualItemStatus = 'planned' | 'queued' | 'generating' | 'ready' | 'failed';
+export type TextModelProvider = 'demo' | 'openai-compatible' | 'codex-cli';
+export type ImageModelProvider = 'demo' | 'codex-cli';
 
 export interface Article {
   id: string;
@@ -94,6 +103,35 @@ export interface XEmbedProfile {
   url: string;
 }
 
+export interface WechatRadarArticle {
+  id: string;
+  title: string;
+  accountName: string;
+  url: string;
+  excerpt?: string;
+  publishedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WechatRadarFeed {
+  id: string;
+  name: string;
+  url: string;
+  enabled: boolean;
+  official?: boolean;
+  connectionStatus?: 'unknown' | 'connected' | 'error';
+  connectionMessage?: string;
+  connectionCheckedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WechatRadarConfig {
+  articles: WechatRadarArticle[];
+  feeds: WechatRadarFeed[];
+}
+
 export interface DistributionTarget {
   accountId: string;
   accountName: string;
@@ -118,7 +156,8 @@ export interface DistributionTask {
 }
 
 export interface AppSettings {
-  provider: 'demo' | 'openai-compatible' | 'codex-cli';
+  provider: TextModelProvider;
+  imageProvider: ImageModelProvider;
   apiBase: string;
   apiKey: string;
   model: string;
@@ -169,6 +208,91 @@ export interface GeneratedCover {
   generatedAt: string;
 }
 
+export interface GeneratedVisualImage {
+  sourceUrl: string;
+  finalUrl: string;
+  model: 'gpt-image-2' | 'demo';
+  prompt: string;
+  width: number;
+  height: number;
+  generatedAt: string;
+}
+
+export interface VisualProjectItem {
+  id: string;
+  order: number;
+  role: 'cover' | 'content';
+  purpose: string;
+  imagePrompt: string;
+  composition: string;
+  overlayText: string;
+  continuity: string;
+  status: VisualItemStatus;
+  sourceImageUrl?: string;
+  finalImageUrl?: string;
+  error?: string;
+  versions: Array<{ url: string; createdAt: string }>;
+}
+
+export interface VisualProject {
+  id: string;
+  title: string;
+  topic: string;
+  contentPrompt: string;
+  visualPrompt: string;
+  visualReferenceIds: string[];
+  negativePrompt: string;
+  preset: VisualPreset;
+  imageCount: number;
+  width: number;
+  height: number;
+  textMode: VisualTextMode;
+  textPosition: VisualTextPosition;
+  textBackdrop: VisualTextBackdrop;
+  typography: VisualTypography;
+  textColor: string;
+  status: VisualProjectStatus;
+  items: VisualProjectItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VisualReference {
+  id: string;
+  title: string;
+  prompt: string;
+  imageUrl: string;
+  tags: string[];
+  preset: VisualPreset;
+  source: 'manual' | 'generated';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface VisualReferencePromptSuggestion {
+  title: string;
+  prompt: string;
+  tags: string[];
+}
+
+export interface VisualProjectInput {
+  title?: string;
+  topic: string;
+  contentPrompt: string;
+  visualPrompt?: string;
+  visualReferenceIds?: string[];
+  negativePrompt?: string;
+  preset: VisualPreset;
+  imageCount: number;
+  width: number;
+  height: number;
+  textMode: VisualTextMode;
+  textPosition: VisualTextPosition;
+  textBackdrop: VisualTextBackdrop;
+  typography: VisualTypography;
+  textColor: string;
+}
+
 export interface Job {
   id: string;
   name: string;
@@ -186,6 +310,11 @@ export interface Job {
 
 export interface DatabaseShape {
   articles: Article[];
+  visualProjects: VisualProject[];
+  visualReferences: VisualReference[];
+  wechatRadarArticles: WechatRadarArticle[];
+  wechatRadarFeeds: WechatRadarFeed[];
+  wechatRadarStarterFeedsSeeded: boolean;
   templates: Template[];
   sources: Source[];
   tracks: ExpertTrack[];

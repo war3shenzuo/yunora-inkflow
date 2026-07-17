@@ -8,9 +8,9 @@ import { createApp } from '../src/server/app.ts';
 import { DistributionRunner } from '../src/server/distributionRunner.ts';
 import { buildCodexArgs, getCodexCliStatus, runCodexCli } from '../src/server/services/codexCli.ts';
 import { publishArticle } from '../src/server/services/publisher.ts';
-import { fetchSocialTrends, fetchTrends } from '../src/server/services/trends.ts';
+import { fetchSocialTrends, fetchTrends, fetchWechatRadarTrends } from '../src/server/services/trends.ts';
 import { JsonStore } from '../src/server/store.ts';
-import type { Article, DistributionTask, PublishAccount, Source, Template } from '../src/shared/types.ts';
+import type { Article, DistributionTask, PublishAccount, Source, Template, VisualProject, VisualReference, WechatRadarArticle, WechatRadarFeed } from '../src/shared/types.ts';
 
 let directory = '';
 let store: JsonStore;
@@ -33,7 +33,7 @@ before(async () => {
   distributionRunner.start();
 });
 
-after(async () => { await rm(directory, { recursive: true, force: true }); });
+after(async () => { await rm(directory, { recursive: true, force: true, maxRetries: 6, retryDelay: 120 }); });
 
 describe('YUNORA InkFlow API', () => {
   it('reports health and seeded dashboard data', async () => {
@@ -42,6 +42,9 @@ describe('YUNORA InkFlow API', () => {
     const dashboard = await request(app).get('/api/dashboard').expect(200);
     assert.equal(dashboard.body.metrics.articles, 1);
     assert.ok(dashboard.body.metrics.totalWords > 100);
+    const wechatRadar = await request(app).get('/api/wechat-radar/config').expect(200);
+    assert.deepEqual(wechatRadar.body.feeds.map((feed: WechatRadarFeed) => feed.name), ['36氪 · 文章资讯', '美团技术团队', 'InfoQ 中文', '阮一峰的网络日志', 'Solidot 奇客']);
+    assert.ok(wechatRadar.body.feeds.every((feed: WechatRadarFeed) => !feed.enabled));
   });
 
   it('creates, updates, duplicates and deletes an article', async () => {
@@ -77,9 +80,9 @@ describe('YUNORA InkFlow API', () => {
 
   it('generates, stores and serves an article cover through Codex ImageGen', async () => {
     const article = store.snapshot.articles[0];
-    const previousProvider = store.snapshot.settings.provider;
+    const previousImageProvider = store.snapshot.settings.imageProvider;
     await request(app).post(`/api/articles/${article.id}/generate-cover`).send({ prompt: '测试封面' }).expect(409);
-    await request(app).put('/api/settings').send({ provider: 'codex-cli' }).expect(200);
+    await request(app).put('/api/settings').send({ imageProvider: 'codex-cli' }).expect(200);
     try {
       const generated = await request(app).post(`/api/articles/${article.id}/generate-cover`).send({ prompt: '城市中的可信科技感', style: 'technology', aspect: 'landscape' }).expect(201);
       assert.equal(generated.body.image.model, 'gpt-image-2');
@@ -91,8 +94,86 @@ describe('YUNORA InkFlow API', () => {
       assert.ok(image.body.length > 40);
       await request(app).get('/api/generated-images/not-a-cover.png').expect(400);
     } finally {
-      await store.mutate(db => { db.settings.provider = previousProvider; db.articles[0].coverUrl = ''; });
+      await store.mutate(db => { db.settings.imageProvider = previousImageProvider; db.articles[0].coverUrl = ''; });
     }
+  });
+
+  it('plans, generates, saves and downloads one visual project', async () => {
+    const created = await request(app).post('/api/visual-projects').send({
+      title: '夏日居家灵感', topic: '低成本提升出租屋质感', contentPrompt: '用自然光和真实生活细节呈现舒适空间',
+      preset: 'photography', imageCount: 2, width: 600, height: 800, textMode: 'ai-copy',
+      textPosition: 'bottom-left', textBackdrop: 'panel', typography: 'modern', textColor: '#ffffff',
+    }).expect(201);
+    let project = created.body as VisualProject;
+    assert.equal(project.status, 'draft');
+    project = (await request(app).post(`/api/visual-projects/${project.id}/plan`).expect(200)).body as VisualProject;
+    assert.equal(project.status, 'planned');
+    assert.equal(project.items.length, 2);
+    assert.ok(project.items.every(item => item.imagePrompt.length > 10));
+
+    project.items[0].overlayText = '住进夏天的光里';
+    project = (await request(app).put(`/api/visual-projects/${project.id}`).send({ items: project.items }).expect(200)).body as VisualProject;
+    await request(app).post(`/api/visual-projects/${project.id}/generate`).expect(202);
+    for (let attempt = 0; attempt < 160; attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      project = (await request(app).get(`/api/visual-projects/${project.id}`).expect(200)).body as VisualProject;
+      if (project.status !== 'generating') break;
+    }
+    assert.equal(project.status, 'ready');
+    assert.ok(project.items.every(item => item.sourceImageUrl?.startsWith('/api/generated-images/visual-source-')));
+    assert.ok(project.items.every(item => item.finalImageUrl?.startsWith('/api/generated-images/visual-')));
+
+    const previousFinal = project.items[0].finalImageUrl;
+    project.items[0].overlayText = '更新后的准确中文';
+    await request(app).put(`/api/visual-projects/${project.id}`).send({ items: project.items }).expect(200);
+    project = (await request(app).post(`/api/visual-projects/${project.id}/items/${project.items[0].id}/render-text`).expect(200)).body as VisualProject;
+    assert.notEqual(project.items[0].finalImageUrl, previousFinal);
+    assert.ok(project.items[0].versions.some(version => version.url === previousFinal));
+
+    const single = await request(app).get(`/api/visual-projects/${project.id}/items/${project.items[0].id}/download`).expect(200);
+    assert.match(single.headers['content-type'], /image\/jpeg/);
+    const archive = await request(app).get(`/api/visual-projects/${project.id}/download`).expect(200);
+    assert.match(archive.headers['content-type'], /application\/zip/);
+    assert.match(archive.headers['content-disposition'], /\.zip/);
+    const listed = await request(app).get('/api/visual-projects?q=出租屋').expect(200);
+    assert.ok(listed.body.some((item: VisualProject) => item.id === project.id));
+  });
+
+  it('creates visual references and reuses them in image planning', async () => {
+    const suggested = await request(app).post('/api/visual-references/generate-prompt').send({
+      description: '低饱和自然窗光，有轻微胶片颗粒的安静生活摄影', preset: 'photography',
+    }).expect(200);
+    assert.match(suggested.body.prompt, /自然|光线|色板/);
+
+    const imageData = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+    const created = await request(app).post('/api/visual-references').send({
+      title: '安静窗光', prompt: '测试专用视觉方向：低饱和奶油色，自然窗光，可信材质，轻微胶片颗粒',
+      preset: 'photography', tags: ['自然光', '低饱和'], imageData,
+    }).expect(201);
+    let reference = created.body as VisualReference;
+    assert.match(reference.imageUrl, /^\/api\/generated-images\/visual-reference-/);
+    await request(app).get(reference.imageUrl).expect(200).expect('Content-Type', /image\/jpeg/);
+
+    const listed = await request(app).get('/api/visual-references?q=窗光').expect(200);
+    assert.ok(listed.body.some((item: VisualReference) => item.id === reference.id));
+    reference = (await request(app).put(`/api/visual-references/${reference.id}`).send({ tags: ['窗光', '胶片感'] }).expect(200)).body as VisualReference;
+    assert.deepEqual(reference.tags, ['窗光', '胶片感']);
+
+    const projectResponse = await request(app).post('/api/visual-projects').send({
+      title: '引用视觉库测试', topic: '周末居家阅读', contentPrompt: '表现安静阅读时刻', visualReferenceIds: [reference.id],
+      preset: 'photography', imageCount: 1, width: 600, height: 800, textMode: 'none',
+      textPosition: 'bottom-left', textBackdrop: 'none', typography: 'modern', textColor: '#ffffff',
+    }).expect(201);
+    let project = projectResponse.body as VisualProject;
+    assert.deepEqual(project.visualReferenceIds, [reference.id]);
+    project = (await request(app).post(`/api/visual-projects/${project.id}/plan`).expect(200)).body as VisualProject;
+    assert.match(project.items[0].imagePrompt, /测试专用视觉方向/);
+
+    reference = (await request(app).post(`/api/visual-references/${reference.id}/generate-image`).expect(201)).body as VisualReference;
+    assert.match(reference.imageUrl, /^\/api\/generated-images\/visual-/);
+    await request(app).delete(`/api/visual-references/${reference.id}`).expect(204);
+    project = (await request(app).get(`/api/visual-projects/${project.id}`).expect(200)).body as VisualProject;
+    assert.deepEqual(project.visualReferenceIds, []);
   });
 
   it('supports template and knowledge-source CRUD', async () => {
@@ -162,6 +243,48 @@ describe('YUNORA InkFlow API', () => {
     assert.equal(JSON.stringify(items).includes('x-secret-token'), false);
   });
 
+  it('combines manually curated WeChat articles with opt-in RSS without client access', async () => {
+    const manual: WechatRadarArticle = {
+      id: 'manual-1', title: '人工确认的公众号文章', accountName: '测试公众号', url: 'https://mp.weixin.qq.com/s/manual-test',
+      excerpt: '编辑人工填写的摘要。', publishedAt: '2026-07-17T03:00:00.000Z', createdAt: '2026-07-17T03:00:00.000Z', updatedAt: '2026-07-17T03:00:00.000Z',
+    };
+    const feed: WechatRadarFeed = {
+      id: 'feed-1', name: '机构公开订阅', url: 'https://example.com/wechat-feed.xml', enabled: true, official: true,
+      createdAt: '2026-07-17T03:00:00.000Z', updatedAt: '2026-07-17T03:00:00.000Z',
+    };
+    const mockFetch = (async () => new Response(`<?xml version="1.0"?><rss><channel><item><title>RSS 中的机构文章</title><link>https://example.com/articles/1</link><description>来自发布方主动提供的订阅。</description><pubDate>Thu, 17 Jul 2026 02:00:00 GMT</pubDate></item></channel></rss>`, { status: 200 })) as typeof fetch;
+    const items = await fetchWechatRadarTrends([manual], [feed], mockFetch);
+    assert.equal(items.length, 2);
+    assert.equal(items[0].title, '人工确认的公众号文章');
+    assert.equal(items[0].handle, '人工收录');
+    assert.equal(items[1].author, '机构公开订阅');
+    assert.equal(items[1].socialType, 'rss');
+    assert.equal(items[1].official, true);
+  });
+
+  it('persists and validates free WeChat radar sources', async () => {
+    await request(app).post('/api/wechat-radar/articles').send({
+      title: '错误来源', accountName: '测试号', url: 'https://example.com/not-wechat', publishedAt: '2026-07-17T03:00:00.000Z',
+    }).expect(400);
+    const article = await request(app).post('/api/wechat-radar/articles').send({
+      title: '值得关注的行业变化', accountName: '测试公众号', url: 'https://mp.weixin.qq.com/s/radar-test',
+      excerpt: '人工填写，不解析公众号页面。', publishedAt: '2026-07-17T03:00:00.000Z',
+    }).expect(201);
+    await request(app).post('/api/wechat-radar/articles').send({
+      title: '重复文章', accountName: '测试公众号', url: 'https://mp.weixin.qq.com/s/radar-test', publishedAt: '2026-07-17T03:00:00.000Z',
+    }).expect(409);
+    const feed = await request(app).post('/api/wechat-radar/feeds').send({
+      name: '暂不启用的公开 RSS', url: 'https://example.com/feed.xml', enabled: false, official: true,
+    }).expect(201);
+    const config = await request(app).get('/api/wechat-radar/config').expect(200);
+    assert.ok(config.body.articles.some((item: WechatRadarArticle) => item.id === article.body.id));
+    assert.ok(config.body.feeds.some((item: WechatRadarFeed) => item.id === feed.body.id && !item.enabled));
+    const trends = await request(app).get(`/api/trends?platform=${encodeURIComponent('公众号热文')}`).expect(200);
+    assert.ok(trends.body.some((item: { title: string; handle: string }) => item.title === '值得关注的行业变化' && item.handle === '人工收录'));
+    await request(app).delete(`/api/wechat-radar/feeds/${feed.body.id}`).expect(204);
+    await request(app).delete(`/api/wechat-radar/articles/${article.body.id}`).expect(204);
+  });
+
   it('exposes enabled X embed profiles without API credentials', async () => {
     const previousToken = store.snapshot.settings.xBearerToken;
     await store.mutate(db => { db.settings.xBearerToken = 'embed-secret-must-not-leak'; });
@@ -196,6 +319,15 @@ describe('YUNORA InkFlow API', () => {
     assert.equal(store.snapshot.settings.xBearerToken, 'x-secret-bearer');
   });
 
+  it('configures text and image providers independently', async () => {
+    const configured = await request(app).put('/api/settings').send({ provider: 'openai-compatible', imageProvider: 'codex-cli' }).expect(200);
+    assert.equal(configured.body.provider, 'openai-compatible');
+    assert.equal(configured.body.imageProvider, 'codex-cli');
+    await request(app).put('/api/settings').send({ imageProvider: 'demo' }).expect(200);
+    assert.equal(store.snapshot.settings.provider, 'openai-compatible');
+    assert.equal(store.snapshot.settings.imageProvider, 'demo');
+  });
+
   it('detects, enables and invokes a local Codex CLI executable', async () => {
     const fakeCli = path.join(directory, process.platform === 'win32' ? 'fake-codex.cmd' : 'fake-codex');
     const script = process.platform === 'win32'
@@ -216,6 +348,7 @@ describe('YUNORA InkFlow API', () => {
       assert.equal(status.body.available, true);
       assert.equal(status.body.authenticated, true);
       assert.equal(status.body.transport, 'cli');
+      assert.equal(status.body.imageGeneration.enabled, false);
       assert.match(status.body.version, /9\.9\.9/);
 
       assert.equal(await runCodexCli('只返回测试文字'), 'fake Codex response');

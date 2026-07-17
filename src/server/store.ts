@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { Article, DatabaseShape, ExpertTrack, SocialFollow, Template } from '../shared/types.js';
+import type { Article, DatabaseShape, ExpertTrack, SocialFollow, Template, WechatRadarFeed } from '../shared/types.js';
 
 const now = () => new Date().toISOString();
 
@@ -68,6 +68,17 @@ export const seedSocialFollows = (): SocialFollow[] => [
   { id: 'social-x-deepmind', name: 'Google DeepMind', type: 'x', handle: 'GoogleDeepMind', enabled: true, official: true },
 ];
 
+export const seedWechatRadarFeeds = (): WechatRadarFeed[] => {
+  const createdAt = now();
+  return [
+    { id: 'wechat-rss-36kr-articles', name: '36氪 · 文章资讯', url: 'https://36kr.com/feed-article', enabled: false, official: true, connectionStatus: 'unknown', createdAt, updatedAt: createdAt },
+    { id: 'wechat-rss-meituan-tech', name: '美团技术团队', url: 'https://tech.meituan.com/feed/', enabled: false, official: true, connectionStatus: 'unknown', createdAt, updatedAt: createdAt },
+    { id: 'wechat-rss-infoq-cn', name: 'InfoQ 中文', url: 'https://www.infoq.cn/feed', enabled: false, official: true, connectionStatus: 'unknown', createdAt, updatedAt: createdAt },
+    { id: 'wechat-rss-ruanyifeng', name: '阮一峰的网络日志', url: 'https://www.ruanyifeng.com/blog/atom.xml', enabled: false, official: true, connectionStatus: 'unknown', createdAt, updatedAt: createdAt },
+    { id: 'wechat-rss-solidot', name: 'Solidot 奇客', url: 'https://www.solidot.org/index.rss', enabled: false, official: true, connectionStatus: 'unknown', createdAt, updatedAt: createdAt },
+  ];
+};
+
 function seedArticle(): Article {
   const content = `## 内容不是越多越好\n\n真正拖慢创作的，往往不是写得慢，而是每次都从空白页开始。选题散落在聊天记录里，资料躺在十几个标签页，写完后还要重新排版。\n\n一个可靠的内容工作流，应该让每一步都留下可以复用的资产：热点变成选题，选题绑定素材，素材进入初稿，初稿经过编辑后沉淀为模板。\n\n## 把一次创作变成一条流水线\n\n先定义读者和发布渠道，再决定文章结构。研究、撰写、润色和排版不是四个孤立动作，而是一条有上下文的链路。昀光墨流会把这些上下文保存在同一个项目里，让下一篇文章不必重新解释一切。\n\n> AI 最适合承担重复劳动，判断和经验仍然应该留在编辑手里。\n\n## 从今天开始\n\n选一个你最熟悉的主题，放入三篇可靠资料，建立一套自己的写作模板。先让流程稳定，再追求速度。`;
   return {
@@ -80,13 +91,18 @@ function seedArticle(): Article {
 export function createDefaultDatabase(): DatabaseShape {
   return {
     articles: [seedArticle()],
+    visualProjects: [],
+    visualReferences: [],
+    wechatRadarArticles: [],
+    wechatRadarFeeds: seedWechatRadarFeeds(),
+    wechatRadarStarterFeedsSeeded: true,
     templates: seedTemplates(),
     sources: [],
     tracks: seedTracks(),
     jobs: [],
     distributions: [],
     settings: {
-      provider: 'demo', apiBase: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4.1-mini', codexModel: '', temperature: 0.7,
+      provider: 'demo', imageProvider: 'demo', apiBase: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4.1-mini', codexModel: '', temperature: 0.7,
       maxTokens: 5000, defaultChannel: 'wechat', defaultWordCount: 1200, autoHumanize: true, publishAccounts: [],
       socialFollows: seedSocialFollows(), xBearerToken: '',
     },
@@ -106,11 +122,22 @@ export class JsonStore {
     await mkdir(path.dirname(this.filePath), { recursive: true });
     try {
       this.data = JSON.parse(await readFile(this.filePath, 'utf8')) as DatabaseShape;
+      this.data.visualProjects ||= [];
+      this.data.visualReferences ||= [];
+      this.data.wechatRadarArticles ||= [];
+      this.data.wechatRadarFeeds ||= [];
+      if (!this.data.wechatRadarStarterFeedsSeeded) {
+        const existingUrls = new Set(this.data.wechatRadarFeeds.map(feed => feed.url));
+        this.data.wechatRadarFeeds.push(...seedWechatRadarFeeds().filter(feed => !existingUrls.has(feed.url)));
+        this.data.wechatRadarStarterFeedsSeeded = true;
+      }
+      for (const project of this.data.visualProjects) project.visualReferenceIds ||= [];
       this.data.distributions ||= [];
       this.data.settings.publishAccounts ||= [];
       this.data.settings.socialFollows ||= seedSocialFollows();
       this.data.settings.xBearerToken ||= '';
       this.data.settings.codexModel ||= '';
+      this.data.settings.imageProvider ||= this.data.settings.provider === 'codex-cli' ? 'codex-cli' : 'demo';
       for (const account of this.data.settings.publishAccounts) {
         account.publishMode ||= account.platform === 'wechat' ? 'draft' : 'publish';
         account.connectionStatus ||= account.platform === 'webhook' ? 'connected' : 'unknown';

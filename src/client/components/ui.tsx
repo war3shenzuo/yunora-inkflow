@@ -25,9 +25,9 @@ export function Loading({ label = '正在整理内容' }: { label?: string }) {
   return <div className="loading"><LoaderCircle className="spin" size={20} /><span>{label}</span></div>;
 }
 
-export function Modal({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+export function Modal({ title, children, onClose, wide = false, className = '' }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean; className?: string }) {
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-    <DialogContent className={`modal ${wide ? 'modal-wide' : ''}`} showCloseButton={false}>
+    <DialogContent className={cn('modal', wide && 'modal-wide', className)} showCloseButton={false}>
       <DialogHeader className="modal-header"><div><span className="eyebrow">YUNORA / PANEL</span><DialogTitle>{title}</DialogTitle></div><button className="icon-button" onClick={onClose} aria-label="关闭"><X size={18} /></button></DialogHeader>
       <div className="modal-body">{children}</div>
     </DialogContent>

@@ -114,11 +114,12 @@ async function runProcess(args: string[], input = '', timeoutMs = DEFAULT_TIMEOU
   });
 }
 
-async function runCodexSdk(prompt: string, model = ''): Promise<string> {
+async function runCodexSdk(prompt: string, model = '', timeoutMs = DEFAULT_TIMEOUT_MS): Promise<string> {
   const safeModel = validateModel(model);
+  const safeTimeoutMs = Math.max(1_000, timeoutMs);
   const controller = new AbortController();
   let timedOut = false;
-  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, DEFAULT_TIMEOUT_MS);
+  const timer = setTimeout(() => { timedOut = true; controller.abort(); }, safeTimeoutMs);
   try {
     const codex = new Codex();
     const thread = codex.startThread({
@@ -134,14 +135,15 @@ async function runCodexSdk(prompt: string, model = ''): Promise<string> {
     if (!result.finalResponse.trim()) throw new Error('Codex SDK 没有返回可用内容');
     return result.finalResponse.trim();
   } catch (error) {
-    if (timedOut) throw new Error(`Codex SDK 调用超过 ${Math.round(DEFAULT_TIMEOUT_MS / 1000)} 秒，已停止`);
+    if (timedOut) throw new Error(`Codex SDK 调用超过 ${Math.round(safeTimeoutMs / 1000)} 秒，已停止`);
     throw error;
   } finally {
     clearTimeout(timer);
   }
 }
 
-export async function getCodexCliStatus(enabled: boolean): Promise<CodexCliStatus> {
+export async function getCodexCliStatus(textEnabled: boolean, imageEnabled = textEnabled): Promise<CodexCliStatus> {
+  const enabled = textEnabled || imageEnabled;
   const checkedAt = new Date().toISOString();
   const command = executableLabel();
   const transport = customExecutable() ? 'cli' : 'sdk';
@@ -165,22 +167,26 @@ export async function getCodexCliStatus(enabled: boolean): Promise<CodexCliStatu
       checkedAt,
       message: !authenticated
         ? `${runtimeName} 可调用，但尚未登录。请在项目目录运行 npx codex login。`
-        : enabled
-          ? `${runtimeName} 已启用，并已通过 ChatGPT 登录。可以直接生成内容。`
+        : textEnabled && imageEnabled
+          ? `${runtimeName} 已同时用于文本与生图，并已通过 ChatGPT 登录。`
+          : textEnabled
+            ? `${runtimeName} 已用于文本生成，并已通过 ChatGPT 登录。`
+            : imageEnabled
+              ? `${runtimeName} 已用于图片生成，并已通过 ChatGPT 登录。`
           : `${runtimeName} 可调用且已登录，但当前未选为模型提供方。`,
       authMessage,
       lastRunAt: lastRun?.at,
       lastRunOk: lastRun?.ok,
       lastRunMessage: lastRun?.message,
       imageGeneration: {
-        enabled: enabled && imageAvailable,
+        enabled: imageEnabled && imageAvailable,
         available: imageAvailable,
         model: 'gpt-image-2',
         message: !authenticated
           ? 'Codex 尚未登录，内置生图暂不可用。'
-          : enabled
+          : imageEnabled
             ? 'Codex 内置 ImageGen 已启用，生成图片计入 Codex 通用使用额度。'
-            : 'Codex 内置 ImageGen 可用，但当前未选择 Codex CLI 运行模式。',
+            : 'Codex 内置 ImageGen 可用，但当前图片模型未选择 Codex。',
         lastRunAt: imageRun?.at,
         lastRunOk: imageRun?.ok,
         lastRunMessage: imageRun?.message,
@@ -212,19 +218,19 @@ export async function getCodexCliStatus(enabled: boolean): Promise<CodexCliStatu
   }
 }
 
-export async function runCodexCli(prompt: string, model = ''): Promise<string> {
+export async function runCodexCli(prompt: string, model = '', timeoutMs = DEFAULT_TIMEOUT_MS): Promise<string> {
   const at = new Date().toISOString();
   try {
     let output: string;
     if (customExecutable()) {
-      const result = await runProcess(buildCodexArgs(model), prompt);
+      const result = await runProcess(buildCodexArgs(model), prompt, timeoutMs);
       if (result.exitCode !== 0) {
         const detail = (result.stderr || result.stdout || `退出码 ${result.exitCode}`).slice(-1200);
         throw new Error(`Codex CLI 调用失败：${detail}`);
       }
       output = result.stdout;
     } else {
-      output = await runCodexSdk(prompt, model);
+      output = await runCodexSdk(prompt, model, timeoutMs);
     }
     if (!output) throw new Error('Codex 没有返回可用内容');
     lastRun = { at, ok: true, message: '最近一次 Codex 调用成功' };
