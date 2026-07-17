@@ -1,0 +1,75 @@
+{
+  "name": "yunora-inkflow",
+  "version": "1.2.0",
+  "private": true,
+  "type": "module",
+  "description": "YUNORA昀光墨流 — 本地优先的智能内容创作与运营工作台",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/war3shenzuo/yunora-inkflow.git"
+  },
+  "homepage": "https://github.com/war3shenzuo/yunora-inkflow#readme",
+  "bugs": {
+    "url": "https://github.com/war3shenzuo/yunora-inkflow/issues"
+  },
+  "keywords": [
+    "ai-writing",
+    "content-operations",
+    "self-hosted",
+    "react",
+    "typescript",
+    "wechat",
+    "toutiao",
+    "xiaohongshu"
+  ],
+  "scripts": {
+    "dev": "concurrently -n api,web -c yellow,cyan \"tsx watch src/server/index.ts\" \"vite\"",
+    "dev:server": "tsx watch src/server/index.ts",
+    "dev:client": "vite",
+    "build": "vite build && tsc -p tsconfig.server.json",
+    "start": "node dist/server/index.js",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "test": "node --import tsx --test tests/api.test.ts",
+    "test:connectors": "node --import tsx tests/connector-fixture.ts"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.6.0",
+    "@fontsource-variable/geist": "^5.2.9",
+    "@openai/codex-sdk": "^0.144.5",
+    "@tailwindcss/vite": "^4.3.2",
+    "cheerio": "1.2.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "dompurify": "3.4.12",
+    "express": "5.2.1",
+    "lucide-react": "1.24.0",
+    "marked": "18.0.6",
+    "playwright-core": "^1.55.0",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
+    "react-router-dom": "7.18.1",
+    "sharp": "^0.34.3",
+    "tailwind-merge": "^3.6.0",
+    "tailwindcss": "^4.3.2",
+    "tw-animate-css": "^1.4.0",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "20.19.25",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@types/supertest": "7.2.1",
+    "@vitejs/plugin-react": "6.0.3",
+    "concurrently": "^9.2.1",
+    "shadcn": "^4.13.0",
+    "supertest": "7.2.2",
+    "tsx": "4.23.1",
+    "typescript": "5.9.3",
+    "vite": "8.1.4"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}

@@ -1,0 +1,16 @@
+services:
+  yunora-inkflow:
+    build: .
+    ports:
+      - "8787:8787"
+    environment:
+      PORT: 8787
+      YUNORA_DATA_DIR: /app/data
+      YUNORA_USER: yunora
+      YUNORA_PASSWORD: ""
+    volumes:
+      - yunora-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  yunora-data:
